@@ -166,10 +166,6 @@ func (c *Core) shrinkLoop() {
 func (c *Core) screenshot() {
 	s := c.store.Get()
 	t := c.Tools()
-	if t.FFmpeg == "" {
-		c.toast("error", "FFmpeg is not installed")
-		return
-	}
 	game := gamedetect.Recent(2 * time.Minute).Name
 	dir := filepath.Join(s.ClipsDir, "Screenshots")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -179,22 +175,14 @@ func (c *Core) screenshot() {
 	out := uniqueFile(filepath.Join(dir, config.RenderName(s.FileTemplate, game, 0, time.Now())+".png"))
 	ctx, cancel := context.WithTimeout(c.ctx, 15*time.Second)
 	defer cancel()
-	err := ffmpeg.Run(ctx, t.FFmpeg, "-hide_banner", "-loglevel", "error", "-nostdin", "-y",
-		"-f", "lavfi", "-i", fmt.Sprintf("ddagrab=output_idx=%d:framerate=30", s.Monitor),
-		"-frames:v", "1", "-vf", "hwdownload,format=bgra", out)
-	if err != nil {
-		m := winapi.MonitorAt(s.Monitor)
-		err = ffmpeg.Run(ctx, t.FFmpeg, "-hide_banner", "-loglevel", "error", "-nostdin", "-y",
-			"-f", "gdigrab", "-offset_x", fmt.Sprint(m.Left), "-offset_y", fmt.Sprint(m.Top),
-			"-video_size", fmt.Sprintf("%dx%d", m.Width, m.Height), "-i", "desktop", "-frames:v", "1", out)
-	}
+	err := captureScreenshot(ctx, t.FFmpeg, s.Monitor, out)
 	if err != nil {
 		playCue(s, "error")
 		c.toast("error", "Screenshot failed: "+err.Error())
 		return
 	}
 	playCue(s, "shutter")
-	sub := "In Snag\\Screenshots"
+	sub := "In " + filepath.Join("Snag", "Screenshots")
 	if s.CopyScreenshots && winapi.CopyFiles(out) == nil {
 		sub = "Copied, ready to paste"
 	}

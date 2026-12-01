@@ -5,6 +5,8 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"runtime"
+	"runtime/debug"
 	"slices"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -23,7 +25,17 @@ var trayIdlePNG []byte
 var trayLivePNG []byte
 
 func dataDir() string {
-	base := os.Getenv("LOCALAPPDATA")
+	var base string
+	if runtime.GOOS == "windows" {
+		base = os.Getenv("LOCALAPPDATA")
+	} else {
+		base = os.Getenv("XDG_DATA_HOME")
+		if base == "" {
+			if home, err := os.UserHomeDir(); err == nil {
+				base = filepath.Join(home, ".local", "share")
+			}
+		}
+	}
 	if base == "" {
 		base, _ = os.UserCacheDir()
 	}
@@ -33,6 +45,7 @@ func dataDir() string {
 }
 
 func main() {
+	debug.SetGCPercent(50)
 	dir := dataDir()
 	setupLog(dir)
 	core, err := newCore(dir)
@@ -56,6 +69,10 @@ func main() {
 			WebviewUserDataPath:           filepath.Join(dir, "webview"),
 			// ui is embedded, a disk cache is pointless
 			AdditionalBrowserArgs: []string{"--disk-cache-size=8388608"},
+		},
+		Linux: application.LinuxOptions{
+			DisableQuitOnLastWindowClosed: true,
+			ProgramName:                   "snag",
 		},
 		SingleInstance: &application.SingleInstanceOptions{
 			UniqueID:               "gg.snag.desktop",

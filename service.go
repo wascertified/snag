@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -272,7 +273,11 @@ func (s *SnagService) PickFolder(start string) (string, error) {
 }
 
 func (s *SnagService) PickFFmpeg() (string, error) {
-	return s.c.app.Dialog.OpenFile().CanChooseFiles(true).AddFilter("ffmpeg.exe", "ffmpeg.exe").SetTitle("Locate ffmpeg.exe").PromptForSingleSelection()
+	d := s.c.app.Dialog.OpenFile().CanChooseFiles(true)
+	if runtime.GOOS == "windows" {
+		return d.AddFilter("ffmpeg.exe", "ffmpeg.exe").SetTitle("Locate ffmpeg.exe").PromptForSingleSelection()
+	}
+	return d.SetTitle("Locate ffmpeg").PromptForSingleSelection()
 }
 
 func (s *SnagService) Quit() { s.c.app.Quit() }

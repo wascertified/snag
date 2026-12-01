@@ -50,6 +50,8 @@ func vendorOf(enc string) string {
 		return "amd"
 	case strings.HasSuffix(enc, "_qsv"):
 		return "intel"
+	case strings.HasSuffix(enc, "_vaapi"):
+		return "vaapi"
 	}
 	return "cpu"
 }
@@ -64,7 +66,7 @@ func chooseEncoder(pref, codec string, list []ffmpeg.Encoder) string {
 	if pref != "" && pref != "auto" && (avail[pref] || len(list) == 0) {
 		return pref
 	}
-	order := []string{"nvenc", "amf", "qsv"}
+	order := []string{"nvenc", "amf", "qsv", "vaapi"}
 	for _, c := range []string{codec, "h264"} {
 		for _, v := range order {
 			if n := c + "_" + v; avail[n] {
@@ -94,6 +96,8 @@ func encoderArgs(enc string, fps, kbps int) []string {
 		a = append(a, "-usage", "transcoding", "-quality", "balanced", "-rc", "vbr_peak", "-b:v", b, "-maxrate", max, "-bufsize", buf)
 	case "intel":
 		a = append(a, "-preset", "faster", "-b:v", b, "-maxrate", max, "-bufsize", buf)
+	case "vaapi":
+		a = append(a, "-rc_mode", "VBR", "-b:v", b, "-maxrate", max, "-bufsize", buf)
 	default:
 		a = append(a, "-preset", "ultrafast", "-tune", "zerolatency", "-b:v", b, "-maxrate", max, "-bufsize", buf)
 	}

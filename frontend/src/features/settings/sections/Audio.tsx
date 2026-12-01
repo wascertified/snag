@@ -18,7 +18,7 @@ export function AudioSection({ s, set }: SectionProps) {
         <Switch checked={s.captureSystemAudio} onCheckedChange={(v) => set({ captureSystemAudio: v })} />
       </Row>
       {s.captureSystemAudio && (
-        <Row title="Discord on its own track" desc="Mute friends later without losing game sound. Windows 11">
+        <Row title="Discord on its own track" desc="Mute friends later without losing game sound. Windows 11 only">
           <Switch checked={s.separateVoice} onCheckedChange={(v) => set({ separateVoice: v })} />
         </Row>
       )}
@@ -28,7 +28,7 @@ export function AudioSection({ s, set }: SectionProps) {
             className="min-w-[260px]"
             value={s.systemDeviceId || "default"}
             onChange={(v) => set({ systemDeviceId: v === "default" ? "" : v })}
-            options={[{ value: "default", label: "Windows default" }, ...devices.outputs.map((d) => ({ value: d.id, label: d.name }))]}
+            options={[{ value: "default", label: "System default" }, ...devices.outputs.map((d) => ({ value: d.id, label: d.name }))]}
           />
         </Row>
       )}
@@ -46,7 +46,7 @@ export function AudioSection({ s, set }: SectionProps) {
             className="min-w-[260px]"
             value={s.micDeviceId || "default"}
             onChange={(v) => set({ micDeviceId: v === "default" ? "" : v })}
-            options={[{ value: "default", label: "Windows default" }, ...devices.inputs.map((d) => ({ value: d.id, label: d.name }))]}
+            options={[{ value: "default", label: "System default" }, ...devices.inputs.map((d) => ({ value: d.id, label: d.name }))]}
           />
         </Row>
       )}

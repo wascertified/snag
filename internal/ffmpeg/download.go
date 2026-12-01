@@ -12,9 +12,11 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"os/exec"
 	"path"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -24,7 +26,10 @@ import (
 
 const releaseAPI = "https://api.github.com/repos/BtbN/FFmpeg-Builds/releases/tags/latest"
 
-var stableAsset = regexp.MustCompile(`^ffmpeg-n(\d+)\.(\d+)-latest-win64-gpl-\d+\.\d+\.zip$`)
+var (
+	winStableAsset   = regexp.MustCompile(`^ffmpeg-n(\d+)\.(\d+)-latest-win64-gpl-\d+\.\d+\.zip$`)
+	linuxStableAsset = regexp.MustCompile(`^ffmpeg-n(\d+)\.(\d+)-latest-linux64-gpl-\d+\.\d+\.tar\.xz$`)
+)
 
 type asset struct {
 	Name string `json:"name"`
@@ -45,8 +50,8 @@ func StableVersion(v string) int {
 
 var stableVer = regexp.MustCompile(`^n?(\d+)\.(\d+)`)
 
-func assetVersion(name string) int {
-	m := stableAsset.FindStringSubmatch(name)
+func assetVersion(re *regexp.Regexp, name string) int {
+	m := re.FindStringSubmatch(name)
 	if m == nil {
 		return 0
 	}
@@ -57,15 +62,25 @@ func assetVersion(name string) int {
 
 // master snapshots break encoders now and then
 func pickAsset(assets []asset, below int) (asset, *asset, error) {
+	return pickAssetFor(assets, below, runtime.GOOS)
+}
+
+func pickAssetFor(assets []asset, below int, goos string) (asset, *asset, error) {
+	re := winStableAsset
+	masterName := "ffmpeg-master-latest-win64-gpl.zip"
+	if goos == "linux" {
+		re = linuxStableAsset
+		masterName = "ffmpeg-master-latest-linux64-gpl.tar.xz"
+	}
 	var stable []asset
 	var master, sums *asset
 	for i, a := range assets {
 		switch {
-		case stableAsset.MatchString(a.Name):
-			if below == 0 || assetVersion(a.Name) < below {
+		case re.MatchString(a.Name):
+			if below == 0 || assetVersion(re, a.Name) < below {
 				stable = append(stable, a)
 			}
-		case a.Name == "ffmpeg-master-latest-win64-gpl.zip":
+		case a.Name == masterName:
 			master = &assets[i]
 		case a.Name == "checksums.sha256":
 			sums = &assets[i]
@@ -73,7 +88,7 @@ func pickAsset(assets []asset, below int) (asset, *asset, error) {
 	}
 	if len(stable) > 0 {
 		sort.Slice(stable, func(i, j int) bool {
-			mi, mj := stableAsset.FindStringSubmatch(stable[i].Name), stableAsset.FindStringSubmatch(stable[j].Name)
+			mi, mj := re.FindStringSubmatch(stable[i].Name), re.FindStringSubmatch(stable[j].Name)
 			ai, _ := strconv.Atoi(mi[1])
 			aj, _ := strconv.Atoi(mj[1])
 			if ai != aj {
@@ -91,7 +106,7 @@ func pickAsset(assets []asset, below int) (asset, *asset, error) {
 	if below > 0 {
 		return asset{}, nil, errors.New("no older FFmpeg build is available")
 	}
-	return asset{}, nil, errors.New("no windows build found in release")
+	return asset{}, nil, fmt.Errorf("no %s build found in release", goos)
 }
 
 func Download(ctx context.Context, installDir string, below int, onProgress func(done, total int64)) (Tools, error) {
@@ -160,10 +175,43 @@ func Download(ctx context.Context, installDir string, below int, onProgress func
 		return Tools{}, errors.New("checksum mismatch, download was corrupted")
 	}
 
-	if err := extract(zipPath, installDir, "ffmpeg.exe", "ffprobe.exe"); err != nil {
-		return Tools{}, err
+	if strings.HasSuffix(a.Name, ".tar.xz") {
+		if err := extractTarXZ(ctx, zipPath, installDir, exeName("ffmpeg"), exeName("ffprobe")); err != nil {
+			return Tools{}, err
+		}
+	} else {
+		if err := extract(zipPath, installDir, exeName("ffmpeg"), exeName("ffprobe")); err != nil {
+			return Tools{}, err
+		}
 	}
 	return Locate("", installDir)
+}
+
+func extractTarXZ(ctx context.Context, archivePath, dest string, names ...string) error {
+	tarBin, err := exec.LookPath("tar")
+	if err != nil {
+		return errors.New("tar is required to extract FFmpeg on Linux")
+	}
+	for _, n := range names {
+		tmpDir, err := os.MkdirTemp(dest, ".extract-*")
+		if err != nil {
+			return err
+		}
+		cmd := exec.CommandContext(ctx, tarBin, "-xJf", archivePath, "--wildcards", "--strip-components=2", "-C", tmpDir, "*/bin/"+n)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			os.RemoveAll(tmpDir)
+			return fmt.Errorf("extract %s: %w: %s", n, err, strings.TrimSpace(string(out)))
+		}
+		extracted := filepath.Join(tmpDir, n)
+		os.Chmod(extracted, 0o755)
+		final := filepath.Join(dest, n)
+		if err := os.Rename(extracted, final); err != nil {
+			os.RemoveAll(tmpDir)
+			return err
+		}
+		os.RemoveAll(tmpDir)
+	}
+	return nil
 }
 
 func fetchChecksum(ctx context.Context, c *http.Client, url, name string) (string, error) {
@@ -250,7 +298,7 @@ func Move(from, to string) error {
 	if err := os.MkdirAll(to, 0o755); err != nil {
 		return err
 	}
-	for _, n := range []string{"ffmpeg.exe", "ffprobe.exe"} {
+	for _, n := range []string{exeName("ffmpeg"), exeName("ffprobe")} {
 		src := filepath.Join(from, n)
 		in, err := os.Open(src)
 		if err != nil {

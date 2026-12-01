@@ -1,6 +1,6 @@
 name: release
 
-# push a tag like v0.2.0 and this builds, hashes and publishes Snag.exe and SnagSetup.exe
+# push a tag like v0.2.0 and this builds, hashes and publishes Windows and Linux binaries
 on:
   push:
     tags: ["v*"]
@@ -9,7 +9,7 @@ permissions:
   contents: write
 
 jobs:
-  release:
+  windows:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -31,16 +31,61 @@ jobs:
           set SNAG_VERSION=%GITHUB_REF_NAME:~1%
           call build.bat
 
-      - name: Checksums
-        shell: pwsh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-dist
+          path: |
+            bin/Snag.exe
+            bin/SnagSetup.exe
+
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install Linux build dependencies
         run: |
-          Get-FileHash bin/Snag.exe, bin/SnagSetup.exe -Algorithm SHA256 |
-            ForEach-Object { "{0}  {1}" -f $_.Hash.ToLower(), (Split-Path $_.Path -Leaf) } |
-            Set-Content -Encoding ascii bin/checksums.txt
-          Get-Content bin/checksums.txt
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config libgtk-4-dev libwebkitgtk-6.0-dev
+
+      - name: Build
+        env:
+          SNAG_REPO: ${{ github.repository }}
+        run: |
+          export SNAG_VERSION="${GITHUB_REF_NAME#v}"
+          ./build.sh
+          mv bin/snag bin/snag-linux-amd64
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-dist
+          path: bin/snag-linux-amd64
+
+  publish:
+    needs: [windows, linux]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Checksums
+        run: |
+          cd artifacts
+          sha256sum Snag.exe SnagSetup.exe snag-linux-amd64 > checksums.txt
+          cat checksums.txt
 
       - name: Publish
-        shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create $env:GITHUB_REF_NAME bin/SnagSetup.exe bin/Snag.exe bin/checksums.txt --title "Snag $($env:GITHUB_REF_NAME.TrimStart('v'))" --generate-notes
+        run: gh release create "$GITHUB_REF_NAME" artifacts/SnagSetup.exe artifacts/Snag.exe artifacts/snag-linux-amd64 artifacts/checksums.txt --title "Snag ${GITHUB_REF_NAME#v}" --generate-notes

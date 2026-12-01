@@ -16,7 +16,11 @@ func (c *Core) diagnostics() string {
 	line := func(k string, v any) { fmt.Fprintf(&b, "%-14s %v\n", k+":", v) }
 	b.WriteString("Snag diagnostics\n\n")
 	line("snag", appVersion)
-	line("windows", winapi.WindowsVersion())
+	osLabel := "windows"
+	if runtime.GOOS != "windows" {
+		osLabel = runtime.GOOS
+	}
+	line(osLabel, winapi.WindowsVersion())
 	line("go", runtime.Version())
 	line("ffmpeg", orNone(st.FFmpeg.Version))
 	for _, g := range winapi.GPUs() {

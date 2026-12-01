@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -24,6 +25,8 @@ type Tools struct {
 	FFprobe string `json:"ffprobe"`
 	Version string `json:"version"`
 }
+
+func BinaryName(n string) string { return exeName(n) }
 
 func exeName(n string) string {
 	if isWindows {
@@ -255,18 +258,26 @@ var Candidates = []Encoder{
 	{Name: "hevc_amf", Label: "AMF HEVC", Codec: "hevc", Vendor: "amd", Hardware: true},
 	{Name: "h264_qsv", Label: "Quick Sync H.264", Codec: "h264", Vendor: "intel", Hardware: true},
 	{Name: "hevc_qsv", Label: "Quick Sync HEVC", Codec: "hevc", Vendor: "intel", Hardware: true},
+	{Name: "h264_vaapi", Label: "VAAPI H.264", Codec: "h264", Vendor: "vaapi", Hardware: true},
+	{Name: "hevc_vaapi", Label: "VAAPI HEVC", Codec: "hevc", Vendor: "vaapi", Hardware: true},
 	{Name: "libx264", Label: "x264 (CPU)", Codec: "h264", Vendor: "cpu"},
 	{Name: "libx265", Label: "x265 (CPU)", Codec: "hevc", Vendor: "cpu"},
 	{Name: "av1_nvenc", Label: "NVENC AV1", Codec: "av1", Vendor: "nvidia", Hardware: true},
 	{Name: "av1_amf", Label: "AMF AV1", Codec: "av1", Vendor: "amd", Hardware: true},
 	{Name: "av1_qsv", Label: "Quick Sync AV1", Codec: "av1", Vendor: "intel", Hardware: true},
+	{Name: "av1_vaapi", Label: "VAAPI AV1", Codec: "av1", Vendor: "vaapi", Hardware: true},
 	{Name: "libsvtav1", Label: "SVT-AV1 (CPU)", Codec: "av1", Vendor: "cpu"},
 }
 
 // -encoders lists what's compiled in, not what the driver can do
 func ProbeEncoders(ctx context.Context, bin string) []Encoder {
-	out := make([]Encoder, len(Candidates))
-	copy(out, Candidates)
+	var out []Encoder
+	for _, e := range Candidates {
+		if runtime.GOOS != "linux" && e.Vendor == "vaapi" {
+			continue
+		}
+		out = append(out, e)
+	}
 	groups := map[string][]*Encoder{}
 	for i := range out {
 		groups[out[i].Vendor] = append(groups[out[i].Vendor], &out[i])
@@ -316,8 +327,15 @@ func HWArgs(enc string) []string {
 }
 
 func testEncode(ctx context.Context, bin, enc, level string) (string, error) {
-	args := []string{"-hide_banner", "-nostdin", "-loglevel", level, "-f", "lavfi", "-i", "color=c=black:s=1280x720:r=30",
-		"-frames:v", "8", "-pix_fmt", "yuv420p", "-c:v", enc}
+	var args []string
+	if strings.HasSuffix(enc, "_vaapi") {
+		args = []string{"-hide_banner", "-nostdin", "-loglevel", level, "-vaapi_device", "/dev/dri/renderD128",
+			"-f", "lavfi", "-i", "color=c=black:s=1280x720:r=30",
+			"-frames:v", "8", "-vf", "format=nv12,hwupload", "-c:v", enc}
+	} else {
+		args = []string{"-hide_banner", "-nostdin", "-loglevel", level, "-f", "lavfi", "-i", "color=c=black:s=1280x720:r=30",
+			"-frames:v", "8", "-pix_fmt", "yuv420p", "-c:v", enc}
+	}
 	args = append(args, HWArgs(enc)...)
 	args = append(args, "-f", "null", "-")
 	c, cancel := context.WithTimeout(ctx, 30*time.Second)

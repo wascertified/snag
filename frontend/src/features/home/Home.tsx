@@ -20,7 +20,7 @@ export function Home() {
 
   const stats: [string, string, string?][] = [
     ["Recording", live ? `${resLabel(r.height)} at ${r.fps} fps` : "Off", live ? r.encoderLabel : undefined],
-    ["CPU", `${r.cpu.toFixed(1)}%`, "Snag and FFmpeg"],
+    ["CPU", `${r.cpu.toFixed(1)}%`, "All Snag processes"],
     ["Memory", bytes(r.memBytes, 0)],
     ["This week", `${thisWeek.length} clip${thisWeek.length === 1 ? "" : "s"}`, bytes(thisWeek.reduce((a, c) => a + c.size, 0))],
     ["Free space", bytes(st.usage.freeBytes, 0), st.usage.budgetBytes > 0 ? `limit ${bytes(st.usage.budgetBytes, 0)}` : undefined],

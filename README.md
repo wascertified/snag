@@ -14,11 +14,11 @@
 
 <br>
 
-Snag keeps the last minute of your game ready and saves it when you press **F8**. It's made for PCs where Medal or ShadowPlay feel heavy: the GPU does the encoding, the buffer sits in RAM, and nothing touches your disk until you actually save something.
+Snag keeps the last minute of your game ready and saves it when you press **F8**. It runs on **Windows** and **Linux** and is made for PCs where Medal or ShadowPlay feel heavy: the GPU does the encoding, the buffer sits in RAM, and nothing touches your disk until you actually save something.
 
 | | |
 |---|---|
-| **Under 1% CPU** | with NVENC, AMF or Quick Sync doing the work |
+| **Under 1% CPU** | with NVENC, AMF, Quick Sync, or VAAPI doing the work |
 | **0 MB written** | while you play, until you press save |
 | **Local** | no account, no cloud, no telemetry |
 
@@ -28,7 +28,7 @@ Snag keeps the last minute of your game ready and saves it when you press **F8**
 
 ## What it does
 
-**Capture.** Fullscreen games included, through Desktop Duplication straight into the GPU encoder. Game audio, mic and Discord can each get their own track, so you can mute your friends later and keep the game sound. Snag can also wait until a game is open before it starts.
+**Capture.** Fullscreen games included, through Desktop Duplication on Windows or `xdg-desktop-portal` + PipeWire (`x11grab` fallback) on Linux. Game audio and mic each get their own track (with per-app Discord splitting on Windows 11). Snag can also wait until a game is open before it starts.
 
 **Edit.** Trim, cut out the boring middle, merge clips, speed up, crop to 9:16 for Shorts, add motion blur, or squeeze a clip under Discord's free 20 MB limit. Plain trims don't re-encode, so they take about a second.
 
@@ -40,7 +40,7 @@ Snag keeps the last minute of your game ready and saves it when you press **F8**
   <img src="docs/popup.png" alt="Save popup" width="92%">
 </p>
 
-The popup is a plain Windows window, not something injected into the game, and it's hidden from capture so it never ends up in a clip.
+On Windows, the popup is a plain window not injected into the game and hidden from capture. On Linux, save and bookmark notifications use standard desktop notifications (`org.freedesktop.Notifications`).
 
 <img src="docs/library.jpg" alt="Library" width="100%">
 
@@ -67,6 +67,8 @@ Only these, and each one can be turned off or just left unused:
 
 ## Installing
 
+### Windows
+
 Get `SnagSetup.exe` from the [latest release](../../releases/latest). It installs for your user only, no admin prompt. The first launch sets up FFmpeg, tests your GPU and shows the hotkeys.
 
 > [!NOTE]
@@ -74,13 +76,74 @@ Get `SnagSetup.exe` from the [latest release](../../releases/latest). It install
 
 Updates install themselves. Snag compares the newest release tag here with its own version, downloads the new `Snag.exe`, checks it against the SHA-256 GitHub publishes for it, and swaps it in on the next launch.
 
+### Linux
+
+Download `snag-linux-amd64` from the [latest release](../../releases/latest) (or build from source below), make it executable, and move it into your PATH:
+
+```bash
+chmod +x snag-linux-amd64
+mkdir -p ~/.local/bin
+mv snag-linux-amd64 ~/.local/bin/snag
+```
+
+#### Runtime dependencies (Linux)
+
+Snag uses system packages for WebKitGTK 6.0 UI, Wayland/X11 capture, PipeWire/PulseAudio sound, clipboard, and screenshots:
+
+- **Fedora:**
+  ```bash
+  sudo dnf install gtk4 webkitgtk6.0 ffmpeg gstreamer1-plugins-base pipewire-gstreamer pulseaudio-utils wl-clipboard spectacle
+  ```
+  *(Optional for Intel hardware VAAPI encoding on Fedora: `intel-media-driver` from RPM Fusion nonfree.)*
+- **Ubuntu / Debian (24.04+):**
+  ```bash
+  sudo apt install libgtk-4-0 libwebkitgtk-6.0-4 ffmpeg gstreamer1.0-pipewire gstreamer1.0-plugins-base pulseaudio-utils wl-clipboard grim
+  ```
+- **Arch Linux:**
+  ```bash
+  sudo pacman -S gtk4 webkitgtk-6.0 ffmpeg gst-plugin-pipewire gst-plugins-base libpulse wl-clipboard grim
+  ```
+
+> [!TIP]
+> On Wayland, the first capture asks your desktop portal (`xdg-desktop-portal`) for screen-share permission once and saves a restore token so future starts are automatic. Enabling **Keep running when closed** in Settings lets you close the UI window to the system tray (dropping memory from ~270 MiB WebKitGTK down to ~50 MiB).
+
+Optional desktop entry (`~/.local/share/applications/snag.desktop`):
+
+```ini
+[Desktop Entry]
+Type=Application
+Name=Snag
+Comment=Lightweight replay buffer and clip editor
+Exec=env MALLOC_ARENA_MAX=2 ~/.local/bin/snag
+Icon=snag
+Terminal=false
+Categories=AudioVideo;Video;Recorder;
+```
+
 ## Build it yourself
 
-You need Go and Node.js.
+You need **Go** (1.26+) and **Node.js** (22+).
 
-```
+### Windows
+
+```bat
 build.bat          bin\Snag.exe and bin\SnagSetup.exe
 build.bat debug    bin\Snag-debug.exe, with a console for logs
+```
+
+### Linux
+
+Install the GTK4 and WebKitGTK 6.0 development headers first:
+
+- **Fedora:** `sudo dnf install golang nodejs npm gcc pkg-config gtk4-devel webkitgtk6.0-devel`
+- **Ubuntu / Debian (24.04+):** `sudo apt install golang-go nodejs npm build-essential pkg-config libgtk-4-dev libwebkitgtk-6.0-dev`
+- **Arch Linux:** `sudo pacman -S go nodejs npm base-devel pkgconf gtk4 webkitgtk-6.0`
+
+Then build:
+
+```bash
+./build.sh         # bin/snag
+./build.sh debug   # bin/snag-debug
 ```
 
 Local builds don't update themselves. `npm run dev` inside `frontend` opens the UI in a browser with fake data (`?mock`).
@@ -90,9 +153,9 @@ Local builds don't update themselves. `npm run dev` inside `frontend` opens the 
 
 <br>
 
-Push a tag and GitHub Actions builds both exes, writes `checksums.txt` and publishes the release:
+Push a tag and GitHub Actions builds both Windows (`Snag.exe`, `SnagSetup.exe`) and Linux (`snag-linux-amd64`), writes `checksums.txt`, and publishes the release:
 
-```
+```bash
 git tag v0.2.0
 git push origin v0.2.0
 ```
@@ -106,14 +169,12 @@ The release notes are what people see in What's new after updating.
 
 <br>
 
-1. FFmpeg grabs the screen with `ddagrab`, so frames stay on the GPU, and encodes them with NVENC, AMF or Quick Sync.
-2. Game audio, mic and Discord are captured through WASAPI in Go and piped into FFmpeg, one track each. Silence is padded so audio stays in sync when nothing is playing.
-3. FFmpeg writes MPEG-TS with a keyframe every second. Snag splits it at keyframes and keeps the last N seconds in a ring buffer.
-4. Saving copies that buffer into an MP4 without re-encoding.
+1. **Windows:** FFmpeg grabs the screen with `ddagrab` (or WGC/GDI fallback) and encodes with NVENC, AMF, or Quick Sync.
+   **Linux:** On Wayland, Snag opens an `xdg-desktop-portal` ScreenCast stream and pipes raw `I420` frames from `gst-launch-1.0 pipewiresrc` into FFmpeg (`x11grab` fallback on X11), encoding with NVENC, VAAPI, Quick Sync, or CPU.
+2. **Audio:** Captured in Go via WASAPI on Windows or `parec` (PipeWire/PulseAudio) on Linux and piped into FFmpeg, one track each.
+3. **Buffer & Save:** FFmpeg writes MPEG-TS with a keyframe every second. Snag splits it at keyframes, keeps the last N seconds in a ring buffer, and remuxes into MP4 without re-encoding on save.
 
-If the GPU path won't start, Snag falls back to copying frames through system memory, then to GDI. Closing the window destroys the webview, so the tray process idles on very little RAM.
-
-Recording below your screen's resolution scales on the GPU through Windows Graphics Capture on Windows 11. On Windows 10, NVIDIA cards scale with CUDA, which still copies each frame once. Other cards scale on the CPU there.
+Closing the window destroys the webview, so the tray process idles on minimal RAM.
 
 </details>
 
@@ -124,18 +185,20 @@ Recording below your screen's resolution scales on the GPU through Windows Graph
 
 ```
 main.go, core.go, service.go   app setup, tray, hotkeys, everything the UI calls
+screenshot_*.go                Windows (ddagrab/gdigrab) and Linux (spectacle/grim/x11grab) screenshots
 updater.go, diagnostics.go     self update from GitHub releases, bug report text
-internal/recorder              capture pipeline, fallbacks, saving
+internal/recorder              capture pipeline, portal/x11grab/ddagrab, saving
 internal/tsbuf                 MPEG-TS parser and keyframe ring buffer
-internal/wasapi                WASAPI capture through raw COM calls
-internal/winapi                Win32: pipes, clipboard, popup, recycle bin, DPAPI
+internal/wasapi                WASAPI (Windows) and parec/pactl (Linux) audio capture
+internal/winapi                OS layer: pipes/FIFOs, clipboard, popups/D-Bus, trash, key protection
+internal/gamedetect            active game detection (foreground window & /proc)
 internal/ffmpeg                find, download and test FFmpeg
 internal/jobs                  exports, cuts, merges, shrinking
 internal/library               clip index, thumbnails, waveforms, storage limit
 internal/mediaserver           local server so the player can seek
 internal/upload                catbox and ShareX custom uploaders
 internal/ai                    titles and transcripts
-installer/                     SnagSetup.exe
+installer/                     Windows SnagSetup.exe
 frontend/                      React, Tailwind, Radix, Phosphor icons
 ```
 
@@ -146,8 +209,8 @@ frontend/                      React, Tailwind, Radix, Phosphor icons
 
 <br>
 
-- Windows 10 and 11 only for now. Linux and macOS are planned.
-- Snag records a whole display. Proper window capture needs Windows Graphics Capture, which isn't in yet.
+- Supports Windows 10/11 and Linux (Wayland & X11). macOS is not supported yet.
+- Snag records a whole display.
 - Discord on its own track needs Windows 11.
 - The editor plays the first audio track. Track mutes apply to exports.
 - Motion blur blends frames, so it's much stronger on 120 or 144 fps recordings.
@@ -157,7 +220,7 @@ frontend/                      React, Tailwind, Radix, Phosphor icons
 
 ## Bugs
 
-Settings, About, **Copy diagnostics** gives you versions, GPU and driver, encoder results and the last log lines, never your keys. Paste that into a [bug report](../../issues/new?template=bug_report.yml). The full log is in `%LOCALAPPDATA%\Snag\snag.log`.
+Settings, About, **Copy diagnostics** gives you versions, GPU and driver, encoder results and the last log lines, never your keys. Paste that into a [bug report](../../issues/new?template=bug_report.yml). The full log is in `%LOCALAPPDATA%\Snag\snag.log` on Windows or `~/.local/share/Snag/snag.log` on Linux.
 
 <br>
 

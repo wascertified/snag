@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -319,11 +320,29 @@ func (c *Core) start() {
 	go func() {
 		t := time.NewTicker(time.Second)
 		defer t.Stop()
+		idleTick := 0
 		for {
 			select {
 			case <-c.ctx.Done():
 				return
 			case <-t.C:
+				c.mu.Lock()
+				open := c.win != nil
+				c.mu.Unlock()
+				st := c.rec.State()
+				active := st == recorder.Buffering || st == recorder.Starting
+				if !open && !active {
+					continue
+				}
+				if !active {
+					idleTick++
+					if idleTick < 5 {
+						continue
+					}
+					idleTick = 0
+				} else {
+					idleTick = 0
+				}
 				c.rec.SampleUsage()
 				c.pushStatus()
 			}
@@ -583,6 +602,10 @@ func (c *Core) openWindow() {
 	})
 	c.win = w
 	c.mu.Unlock()
+	time.AfterFunc(1500*time.Millisecond, func() {
+		c.rec.SampleUsage()
+		c.pushStatus()
+	})
 
 	// destroying the webview on close frees most of the ram
 	w.OnWindowEvent(events.Common.WindowClosing, func(e *application.WindowEvent) {
@@ -593,7 +616,9 @@ func (c *Core) openWindow() {
 		c.mu.Unlock()
 		if !c.store.Get().CloseToTray {
 			go c.app.Quit()
+			return
 		}
+		go debug.FreeOSMemory()
 	})
 }
 
@@ -648,7 +673,7 @@ func (c *Core) moveFFmpeg(from, to string) {
 		c.rec.Stop()
 		time.Sleep(800 * time.Millisecond)
 	}
-	if _, err := os.Stat(filepath.Join(from, "ffmpeg.exe")); err == nil {
+	if _, err := os.Stat(filepath.Join(from, ffmpeg.BinaryName("ffmpeg"))); err == nil {
 		c.toast("info", "Moving FFmpeg to the new folder")
 		if err := ffmpeg.Move(from, to); err != nil {
 			c.toast("error", "Could not move FFmpeg: "+err.Error())

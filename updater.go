@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -202,17 +203,21 @@ func (c *Core) fetchAndApply() (string, error) {
 		return rel.Tag, nil
 	}
 
+	wantAsset := "snag.exe"
+	if runtime.GOOS == "linux" {
+		wantAsset = "snag-linux-" + runtime.GOARCH
+	}
 	var exeAsset, sums *ghAsset
 	for i, a := range rel.Assets {
 		switch strings.ToLower(a.Name) {
-		case "snag.exe":
+		case wantAsset:
 			exeAsset = &rel.Assets[i]
 		case "checksums.txt":
 			sums = &rel.Assets[i]
 		}
 	}
 	if exeAsset == nil {
-		return rel.Tag, errors.New("the release has no Snag.exe")
+		return rel.Tag, fmt.Errorf("the release has no %s", wantAsset)
 	}
 	// asset digests only exist on newer releases
 	want := strings.TrimPrefix(exeAsset.Digest, "sha256:")
@@ -253,6 +258,9 @@ func (c *Core) fetchAndApply() (string, error) {
 	if !strings.EqualFold(hex.EncodeToString(h.Sum(nil)), want) {
 		os.Remove(tmp)
 		return rel.Tag, errors.New("the download didn't match its checksum, skipped it")
+	}
+	if runtime.GOOS != "windows" {
+		os.Chmod(tmp, 0o755)
 	}
 
 	old := exe + ".old"
@@ -318,7 +326,11 @@ func (c *Core) restartForUpdate() error {
 	if err != nil {
 		return err
 	}
-	if err := winapi.RunAfterExit(`start "" "` + exe + `"`); err != nil {
+	cmd := `start "" "` + exe + `"`
+	if runtime.GOOS != "windows" {
+		cmd = `sleep 1 && "` + exe + `" &`
+	}
+	if err := winapi.RunAfterExit(cmd); err != nil {
 		return err
 	}
 	go c.app.Quit()
